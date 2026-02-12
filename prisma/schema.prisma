@@ -1,0 +1,190 @@
+// 市场资料收集系统 - Prisma Schema
+// 基于 Next.js 15 + Prisma + PostgreSQL
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+// ============================================
+// 枚举类型
+// ============================================
+
+enum MaterialType {
+  PPT   // PPT 资料
+  EXAM  // 真题
+  OTHER // 其他资料
+}
+
+enum ReviewStatus {
+  PENDING_FIRST_REVIEW      // 待一审
+  FIRST_REVIEW_APPROVED    // 一审通过（未被标记进入二审）
+  PENDING_SECOND_REVIEW     // 待二审（被标记进入二审）
+  SECOND_REVIEW_APPROVED   // 二审通过
+  REJECTED                 // 被拒绝（一审或二审拒绝）
+}
+
+enum ReviewerRole {
+  FIRST_REVIEWER   // 一审审核员
+  SECOND_REVIEWER  // 二审审核员
+}
+
+enum SubjectReviewStage {
+  NOT_STARTED           // 未开始
+  PENDING_SECOND_REVIEW // 待二审
+  COMPLETED             // 已完成
+}
+
+// ============================================
+// 1. User（用户表）- 存储提交者账号信息
+// ============================================
+
+model User {
+  id                String    @id @default(cuid())
+  email             String    @unique
+  passwordHash      String
+  name              String?
+  wechatId          String?   @unique
+  phone             String?
+  bankName          String?
+  bankAccountNumber String?
+  schoolId          String
+  school            School    @relation(fields: [schoolId], references: [id], onDelete: NoAction)
+  forms             Form[]
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@index([schoolId])
+}
+
+// ============================================
+// 2. School（学校表）- 存储学校信息
+// ============================================
+
+model School {
+  id         String     @id @default(cuid())
+  name       String     @unique
+  users      User[]
+  reviewers  Reviewer[]
+  forms      Form[]
+  subjects   Subject[]
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+}
+
+// ============================================
+// 3. Subject（学科表）- 存储学科信息
+// ============================================
+
+model Subject {
+  id                   String              @id @default(cuid())
+  name                 String
+  isCollectionComplete Boolean             @default(false)
+  reviewStage          SubjectReviewStage  @default(NOT_STARTED)
+  schoolId             String
+  school               School              @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  forms                Form[]
+  materialGroups       MaterialGroup[]
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+
+  @@unique([schoolId, name])
+  @@index([schoolId])
+  @@index([reviewStage])
+}
+
+// ============================================
+// 4. Reviewer（审核员表）- 存储一审和二审审核员
+// ============================================
+
+model Reviewer {
+  id                   String           @id @default(cuid())
+  username             String           @unique
+  passwordHash         String
+  role                 ReviewerRole
+  schoolId             String?
+  school               School?          @relation(fields: [schoolId], references: [id], onDelete: SetNull)
+  firstReviews         MaterialGroup[]  @relation("FirstReview")
+  secondReviews        MaterialGroup[]  @relation("SecondReview")
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+
+  @@index([role, schoolId])
+}
+
+// ============================================
+// 5. Form（表单表）- 存储提交者提交的表单
+// ============================================
+
+model Form {
+  id              String         @id @default(cuid())
+  userId          String
+  user            User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  schoolId        String
+  school          School         @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  subjectId       String
+  subject         Subject        @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  textbookEdition String?
+  materialGroup   MaterialGroup?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  @@index([userId])
+  @@index([subjectId])
+  @@index([schoolId, createdAt])
+  @@index([createdAt])
+}
+
+// ============================================
+// 6. MaterialGroup（资料组表）- 存储资料组信息
+// ============================================
+
+model MaterialGroup {
+  id                      String           @id @default(cuid())
+  formId                  String           @unique
+  form                    Form             @relation(fields: [formId], references: [id], onDelete: Cascade)
+  subjectId               String
+  subject                 Subject          @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  type                    MaterialType
+  description             String?
+  fileCount               Int              @default(0)
+  reviewStatus            ReviewStatus     @default(PENDING_FIRST_REVIEW)
+  version                 String?           // 一审选择的版本号
+  firstReviewAmount       Float?
+  firstReviewNote         String?
+  firstReviewedAt         DateTime?
+  firstReviewedBy         String?
+  firstReviewer           Reviewer?        @relation("FirstReview", fields: [firstReviewedBy], references: [id], onDelete: SetNull)
+  secondReviewConfirmedAt DateTime?
+  secondReviewConfirmedBy String?
+  secondReviewer          Reviewer?        @relation("SecondReview", fields: [secondReviewConfirmedBy], references: [id], onDelete: SetNull)
+  materialFiles           MaterialFile[]
+  createdAt               DateTime         @default(now())
+  updatedAt               DateTime         @updatedAt
+
+  @@index([formId])
+  @@index([subjectId])
+  @@index([reviewStatus])
+  @@index([firstReviewedBy])
+  @@index([secondReviewConfirmedBy])
+  @@index([reviewStatus, createdAt])
+}
+
+// ============================================
+// 7. MaterialFile（文件明细表）- 存储单个文件信息
+// ============================================
+
+model MaterialFile {
+  id              String       @id @default(cuid())
+  materialGroupId String
+  materialGroup   MaterialGroup @relation(fields: [materialGroupId], references: [id], onDelete: Cascade)
+  fileName        String
+  fileUrl         String
+  fileSize        Int
+  uploadedAt      DateTime     @default(now())
+
+  @@index([materialGroupId])
+}
